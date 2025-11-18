@@ -1,17 +1,25 @@
 import { StatusBar } from 'expo-status-bar';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 
-import EditScreenInfo from '@/components/EditScreenInfo';
-import { Text, View } from '@/components/Themed';
+import { palette } from '@/theme/colors';
+import { spacing, typography } from '@/theme/layout';
+
+const tips = [
+  'Use the Dashboard tab to understand tasks, bills, and dues at a glance.',
+  'Every module writes to local SQLite, so your data stays on device.',
+  'Log at least two cycles for predictions and insights to unlock.',
+  'Set due dates on goals to unlock smart reminders on the dashboard.',
+];
 
 export default function ModalScreen() {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Modal</Text>
-      <View style={styles.separator} lightColor="#eee" darkColor="rgba(255,255,255,0.1)" />
-      <EditScreenInfo path="app/modal.tsx" />
-
-      {/* Use a light status bar on iOS to account for the black space above the modal */}
+      <Text style={styles.title}>LifePulse tips</Text>
+      {tips.map((tip) => (
+        <Text key={tip} style={styles.tip}>
+          • {tip}
+        </Text>
+      ))}
       <StatusBar style={Platform.OS === 'ios' ? 'light' : 'auto'} />
     </View>
   );
@@ -20,16 +28,18 @@ export default function ModalScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: palette.background,
+    padding: spacing.lg,
   },
   title: {
-    fontSize: 20,
-    fontWeight: 'bold',
+    fontSize: typography.subheading,
+    fontWeight: '700',
+    color: palette.text,
+    marginBottom: spacing.md,
   },
-  separator: {
-    marginVertical: 30,
-    height: 1,
-    width: '80%',
+  tip: {
+    fontSize: typography.body,
+    color: palette.muted,
+    marginBottom: spacing.sm,
   },
 });
