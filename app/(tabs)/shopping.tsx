@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { FormField } from '@/components/FormField';
+import { DateField } from '@/components/DateField';
 import { Screen } from '@/components/Screen';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Chip } from '@/components/Chip';
@@ -56,7 +57,7 @@ export default function ShoppingScreen() {
         <FormField label="Items" value={items} onChangeText={setItems} placeholder="Sneakers" />
         <FormField label="Amount" value={amount} onChangeText={setAmount} keyboardType="numeric" />
         <FormField label="Payment method" value={paymentMethod} onChangeText={setPaymentMethod} placeholder="UPI" />
-        <FormField label="Order date" value={orderDate} onChangeText={setOrderDate} autoCapitalize="none" />
+        <DateField label="Order date" value={orderDate} onChange={setOrderDate} />
         <View style={styles.statusRow}>
           {statusOptions.map((option) => (
             <Pressable

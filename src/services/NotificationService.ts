@@ -1,24 +1,42 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
-import { differenceInSeconds, parseISO } from 'date-fns';
+import { addDays, differenceInSeconds, parseISO } from 'date-fns';
 
 import { Goal, LifePulseState, Subscription, UtilityBill } from '@/types';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowAlert: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
-
 const CHANNEL_ID = 'lifepulse-reminders';
-const MAX_REMINDERS = 12;
+const MAX_REMINDERS = 30;
+const isExpoGo = Constants.appOwnership === 'expo';
+
+type NotificationsModule = typeof import('expo-notifications');
+let notificationsModule: NotificationsModule | null = null;
+
+async function getNotificationsModule(): Promise<NotificationsModule | null> {
+  if (isExpoGo) return null;
+  if (!notificationsModule) {
+    const mod = await import('expo-notifications');
+    mod.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+        shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
+      }),
+    });
+    notificationsModule = mod;
+  }
+  return notificationsModule;
+}
 
 export async function initializeNotifications() {
+  if (isExpoGo) {
+    console.warn('Notifications are disabled in Expo Go. Use a dev build to test reminders.');
+    return false;
+  }
+  const Notifications = await getNotificationsModule();
+  if (!Notifications) return false;
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
       name: 'LifePulse reminders',
@@ -39,7 +57,10 @@ export async function initializeNotifications() {
 }
 
 export async function scheduleReminders(state: LifePulseState) {
-  if (!Device.isDevice) return;
+  if (isExpoGo || !Device.isDevice) return;
+  const Notifications = await getNotificationsModule();
+  if (!Notifications) return;
+
   await Notifications.cancelAllScheduledNotificationsAsync();
 
   const now = new Date();
@@ -50,12 +71,10 @@ export async function scheduleReminders(state: LifePulseState) {
       .filter(Boolean),
     ...state.utilityBills
       .filter((bill) => bill.status !== 'paid')
-      .map((bill) => buildBillReminder(bill, now))
-      .filter(Boolean),
+      .flatMap((bill) => buildBillReminders(bill, now)),
     ...state.subscriptions
       .filter((sub) => sub.status === 'active')
-      .map((sub) => buildSubscriptionReminder(sub, now))
-      .filter(Boolean),
+      .flatMap((sub) => buildSubscriptionReminders(sub, now)),
   ].filter((item): item is ReminderPayload => Boolean(item));
 
   const sorted = reminders.sort((a, b) => a.triggerSeconds - b.triggerSeconds).slice(0, MAX_REMINDERS);
@@ -94,32 +113,60 @@ function buildGoalReminder(goal: Goal, now: Date): ReminderPayload | null {
   };
 }
 
-function buildBillReminder(bill: UtilityBill, now: Date): ReminderPayload | null {
+function buildBillReminders(bill: UtilityBill, now: Date): ReminderPayload[] {
   const due = shiftToMorning(bill.due_date);
-  const seconds = safeDifference(now, due);
-  if (!seconds) return null;
-  return {
-    title: `${bill.type} bill due soon`,
-    body: `Amount ${bill.amount} due ${bill.due_date}.`,
-    triggerSeconds: seconds,
-  };
+  const targets = [
+    { at: addDays(due, -2), label: '2 days before' },
+    { at: addDays(due, -1), label: '1 day before' },
+    { at: due, label: 'Due today' },
+  ];
+  return targets
+    .map((target) =>
+      buildReminder(
+        `${bill.type} bill due soon`,
+        `${target.label}: Rs ${bill.amount} due ${bill.due_date}.`,
+        target.at,
+        now,
+      ),
+    )
+    .filter((r): r is ReminderPayload => Boolean(r));
 }
 
-function buildSubscriptionReminder(sub: Subscription, now: Date): ReminderPayload | null {
+function buildSubscriptionReminders(sub: Subscription, now: Date): ReminderPayload[] {
   const due = shiftToMorning(sub.next_renewal_date);
-  const seconds = safeDifference(now, due);
-  if (!seconds) return null;
-  return {
-    title: `${sub.name} renews soon`,
-    body: `Plan renews ${sub.cycle.toLowerCase()} on ${sub.next_renewal_date}.`,
-    triggerSeconds: seconds,
-  };
+  const targets = [
+    { at: addDays(due, -2), label: '2 days before' },
+    { at: addDays(due, -1), label: '1 day before' },
+    { at: due, label: 'Renews today' },
+  ];
+  return targets
+    .map((target) =>
+      buildReminder(
+        `${sub.name} renews soon`,
+        `${target.label}: ${sub.cycle.toLowerCase()} plan renews on ${sub.next_renewal_date}.`,
+        target.at,
+        now,
+      ),
+    )
+    .filter((r): r is ReminderPayload => Boolean(r));
 }
 
 function shiftToMorning(dateValue: string) {
   const parsed = parseISO(dateValue);
   parsed.setHours(9, 0, 0, 0);
   return parsed;
+}
+
+function buildReminder(
+  title: string,
+  body: string,
+  targetDate: Date,
+  now: Date,
+  _label?: string,
+): ReminderPayload | null {
+  const seconds = safeDifference(now, targetDate);
+  if (!seconds) return null;
+  return { title, body, triggerSeconds: seconds };
 }
 
 function safeDifference(now: Date, future: Date) {

@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { FormField } from '@/components/FormField';
+import { DateField } from '@/components/DateField';
 import { Screen } from '@/components/Screen';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Chip } from '@/components/Chip';
@@ -107,7 +108,7 @@ export default function FinancesScreen() {
         <FormField label="Crop" value={crop} onChangeText={setCrop} placeholder="Wheat" />
         <FormField label="Season" value={season} onChangeText={setSeason} placeholder="Rabi" />
         <FormField label="Amount" value={landAmount} onChangeText={setLandAmount} keyboardType="numeric" />
-        <FormField label="Date" value={landDate} onChangeText={setLandDate} autoCapitalize="none" />
+        <DateField label="Date" value={landDate} onChange={setLandDate} />
         <FormField label="Notes" value={notes} onChangeText={setNotes} placeholder="Optional" />
         <View style={styles.typeRow}>
           {landTypeOptions.map((option) => (
@@ -145,7 +146,7 @@ export default function FinancesScreen() {
         <FormField label="Shopkeeper name" value={shopkeeperName} onChangeText={setShopkeeperName} placeholder="Aarti" />
         <FormField label="Shop name" value={shopName} onChangeText={setShopName} placeholder="Local Grocer" />
         <FormField label="Amount" value={ledgerAmount} onChangeText={setLedgerAmount} keyboardType="numeric" />
-        <FormField label="Date" value={ledgerDate} onChangeText={setLedgerDate} autoCapitalize="none" />
+        <DateField label="Date" value={ledgerDate} onChange={setLedgerDate} />
         <FormField label="Description" value={description} onChangeText={setDescription} placeholder="Milk, veggies…" />
         <View style={styles.typeRow}>
           {ledgerTypeOptions.map((option) => (

@@ -25,12 +25,14 @@ export interface MenstrualCycle {
   start_date: string;
   end_date?: string | null;
   notes?: string | null;
+  profile_id?: number | null;
 }
 
 export interface CycleInput {
   startDate: string;
   endDate?: string;
   notes?: string;
+  profileId: number;
 }
 
 export interface LandPlot {
@@ -146,6 +148,36 @@ export interface SubscriptionInput {
   status?: 'active' | 'paused';
 }
 
+export interface LandContract {
+  id: number;
+  tenant_name: string;
+  plot_name: string;
+  contract_value: number;
+  advance_paid: number;
+  start_date?: string | null;
+  end_date?: string | null;
+  notes?: string | null;
+  status: 'active' | 'completed';
+}
+
+export interface LandContractPayment {
+  id: number;
+  contract_id: number;
+  amount: number;
+  note?: string | null;
+  date?: string | null;
+}
+
+export interface LandContractInput {
+  tenantName: string;
+  plotName: string;
+  contractValue: number;
+  advancePaid?: number;
+  startDate?: string;
+  endDate?: string;
+  notes?: string;
+}
+
 export interface DashboardSummary {
   upcomingGoals: Goal[];
   overdueGoals: Goal[];
@@ -157,14 +189,80 @@ export interface DashboardSummary {
   shopBalanceByKeeper: Record<string, number>;
 }
 
+export interface CycleProfile {
+  id: number;
+  name: string;
+  summary?: string | null;
+}
+
 export interface LifePulseState {
   goals: Goal[];
   cycles: MenstrualCycle[];
+  cycleProfiles: CycleProfile[];
   landPlots: LandPlot[];
   landTransactions: LandTransaction[];
+  landContracts: LandContract[];
+  landContractPayments: LandContractPayment[];
   shopkeepers: Shopkeeper[];
   shopTransactions: ShopTransaction[];
   utilityBills: UtilityBill[];
   onlineOrders: OnlineOrder[];
   subscriptions: Subscription[];
+}
+
+export interface BackupInspection {
+  name: string;
+  uri: string;
+  size: number;
+  valid: boolean;
+  reason?: string;
+  modified?: number | null;
+}
+
+export interface RestoreResult {
+  ok: boolean;
+  path?: string | null;
+  error?: string;
+  details?: string;
+  warning?: string;
+}
+
+export interface ClearResult {
+  ok: boolean;
+  backupPath?: string | null;
+  warning?: string;
+  error?: string;
+  details?: string;
+}
+
+export interface LifePulseContextValue extends LifePulseState {
+  ready: boolean;
+  notificationsEnabled: boolean;
+  addCycleProfile: (input: { name: string; summary?: string }) => Promise<number | null>;
+  updateCycleProfile: (id: number, input: { name: string; summary?: string }) => Promise<void>;
+  deleteCycleProfile: (id: number) => Promise<void>;
+  addGoal: (input: GoalInput) => Promise<void>;
+  toggleGoalCompletion: (id: number, completed: boolean) => Promise<void>;
+  addCycle: (input: CycleInput) => Promise<void>;
+  addLandTransaction: (input: LandTransactionInput) => Promise<void>;
+  addLandContract: (input: LandContractInput) => Promise<void>;
+  recordContractPayment: (id: number, paidAmount: number) => Promise<void>;
+  addShopTransaction: (input: ShopTransactionInput) => Promise<void>;
+  addUtilityBill: (input: UtilityBillInput) => Promise<void>;
+  toggleBillStatus: (id: number, status: UtilityBill['status']) => Promise<void>;
+  addOnlineOrder: (input: OnlineOrderInput) => Promise<void>;
+  addSubscription: (input: SubscriptionInput) => Promise<void>;
+  toggleSubscriptionStatus: (id: number, status: Subscription['status']) => Promise<void>;
+  createBackup: () => Promise<{ path: string | null; error?: string }>;
+  exportBackup: () => Promise<{
+    ok: boolean;
+    shared: boolean;
+    path: string | null;
+    error?: string;
+    dbBackupPath?: string | null;
+  }>;
+  restoreBackup: () => Promise<RestoreResult>;
+  verifyBackups: () => Promise<BackupInspection[]>;
+  clearData: () => Promise<ClearResult>;
+  refresh: () => Promise<void>;
 }

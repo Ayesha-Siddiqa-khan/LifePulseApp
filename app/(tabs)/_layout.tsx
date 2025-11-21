@@ -8,6 +8,7 @@ const icons: Record<string, React.ComponentProps<typeof FontAwesome>['name']> = 
   dashboard: 'dashboard',
   goals: 'check-square',
   health: 'heartbeat',
+  contracts: 'handshake-o',
   finances: 'pie-chart',
   bills: 'bell',
   shopping: 'shopping-bag',
@@ -22,6 +23,7 @@ export default function TabLayout() {
       screenOptions={{
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.muted,
+        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
         tabBarStyle: {
           backgroundColor: isDark ? '#111' : '#fff',
           borderTopColor: 'transparent',
@@ -58,6 +60,13 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="contracts"
+        options={{
+          title: 'Contracts',
+          tabBarIcon: ({ color }) => <FontAwesome name={icons.contracts} size={22} color={color} />,
+        }}
+      />
+      <Tabs.Screen
         name="finances"
         options={{
           title: 'Finances',
@@ -67,7 +76,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="bills"
         options={{
-          title: 'Bills',
+          title: 'Bills & renewals',
           tabBarIcon: ({ color }) => <FontAwesome name={icons.bills} size={22} color={color} />,
         }}
       />

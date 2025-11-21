@@ -1,17 +1,26 @@
-import { ReactNode, createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import { ReactNode, createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as SQLite from 'expo-sqlite';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { prepareDatabase } from '@/db/schema';
 import { initializeNotifications, scheduleReminders } from '@/services/NotificationService';
-import { createBackupFile, restoreMostRecentBackup } from '@/services/BackupService';
+import {
+  createBackupFile,
+  createLocalBackupSnapshot,
+  exportOrShareBackup,
+  restoreMostRecentBackup,
+  verifyStoredDbBackups,
+} from '@/services/BackupService';
 import {
   CycleInput,
   Goal,
   GoalInput,
+  CycleProfile,
   LandPlot,
   LandTransaction,
   LandTransactionInput,
+  LandContract,
+  LandContractInput,
   MenstrualCycle,
   OnlineOrderInput,
   OnlineOrder,
@@ -23,13 +32,18 @@ import {
   UtilityBill,
   UtilityBillInput,
   LifePulseState,
+  LandContractPayment,
+  LifePulseContextValue,
 } from '@/types';
 
 const initialState: LifePulseState = {
   goals: [],
   cycles: [],
+  cycleProfiles: [],
   landPlots: [],
   landTransactions: [],
+  landContracts: [],
+  landContractPayments: [],
   shopkeepers: [],
   shopTransactions: [],
   utilityBills: [],
@@ -37,69 +51,67 @@ const initialState: LifePulseState = {
   subscriptions: [],
 };
 
-interface LifePulseContextValue extends LifePulseState {
-  ready: boolean;
-  notificationsEnabled: boolean;
-  addGoal: (input: GoalInput) => Promise<void>;
-  toggleGoalCompletion: (id: number, completed: boolean) => Promise<void>;
-  addCycle: (input: CycleInput) => Promise<void>;
-  addLandTransaction: (input: LandTransactionInput) => Promise<void>;
-  addShopTransaction: (input: ShopTransactionInput) => Promise<void>;
-  addUtilityBill: (input: UtilityBillInput) => Promise<void>;
-  toggleBillStatus: (id: number, status: UtilityBill['status']) => Promise<void>;
-  addOnlineOrder: (input: OnlineOrderInput) => Promise<void>;
-  addSubscription: (input: SubscriptionInput) => Promise<void>;
-  toggleSubscriptionStatus: (id: number, status: Subscription['status']) => Promise<void>;
-  createBackup: () => Promise<string | null>;
-  restoreBackup: () => Promise<boolean>;
-  refresh: () => Promise<void>;
-}
-
 export const LifePulseContext = createContext<LifePulseContextValue | null>(null);
 
+const DATABASE_NAME = 'lifepulse.db';
+
 export function LifePulseProvider({ children }: { children: ReactNode }) {
-  const [db, setDb] = useState<SQLiteDatabase | null>(null);
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<LifePulseState>(initialState);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const dbRef = useRef<SQLiteDatabase | null>(null);
 
   const loadAll = useCallback(
     async (database?: SQLiteDatabase) => {
-      const activeDb = database ?? db;
+      const activeDb = database ?? dbRef.current;
       if (!activeDb) return;
 
       try {
-        const [
-          goals,
-          cycles,
-          landPlots,
-          landTransactions,
-          shopkeepers,
-          shopTransactions,
-          utilityBills,
-          onlineOrders,
-          subscriptions,
-        ] = await Promise.all([
-          activeDb.getAllAsync<Goal>('SELECT * FROM goals ORDER BY completed, due_date ASC'),
-          activeDb.getAllAsync<MenstrualCycle>('SELECT * FROM menstrual_cycles ORDER BY start_date DESC'),
-          activeDb.getAllAsync<LandPlot>('SELECT * FROM land_plots ORDER BY name ASC'),
-          activeDb.getAllAsync<LandTransaction>(
-            'SELECT * FROM land_transactions ORDER BY date DESC LIMIT 200',
-          ),
-          activeDb.getAllAsync<Shopkeeper>('SELECT * FROM shopkeepers ORDER BY name ASC'),
-          activeDb.getAllAsync<ShopTransaction>(
-            'SELECT * FROM shop_transactions ORDER BY date DESC LIMIT 200',
-          ),
-          activeDb.getAllAsync<UtilityBill>('SELECT * FROM utility_bills ORDER BY due_date ASC'),
-          activeDb.getAllAsync<OnlineOrder>('SELECT * FROM online_orders ORDER BY order_date DESC'),
-          activeDb.getAllAsync<Subscription>('SELECT * FROM subscriptions ORDER BY next_renewal_date ASC'),
-        ]);
+        const goals = await activeDb.getAllAsync<Goal>(
+          'SELECT * FROM goals ORDER BY completed, due_date ASC',
+        );
+        const cycles = await activeDb.getAllAsync<MenstrualCycle>(
+          'SELECT * FROM menstrual_cycles ORDER BY start_date DESC',
+        );
+        const cycleProfiles = await activeDb.getAllAsync<CycleProfile>(
+          'SELECT * FROM cycle_profiles ORDER BY id ASC',
+        );
+        const landPlots = await activeDb.getAllAsync<LandPlot>(
+          'SELECT * FROM land_plots ORDER BY name ASC',
+        );
+        const landTransactions = await activeDb.getAllAsync<LandTransaction>(
+          'SELECT * FROM land_transactions ORDER BY date DESC LIMIT 200',
+        );
+        const landContracts = await activeDb.getAllAsync<LandContract>(
+          'SELECT * FROM land_contracts ORDER BY start_date DESC',
+        );
+        const shopkeepers = await activeDb.getAllAsync<Shopkeeper>(
+          'SELECT * FROM shopkeepers ORDER BY name ASC',
+        );
+        const shopTransactions = await activeDb.getAllAsync<ShopTransaction>(
+          'SELECT * FROM shop_transactions ORDER BY date DESC LIMIT 200',
+        );
+        const utilityBills = await activeDb.getAllAsync<UtilityBill>(
+          'SELECT * FROM utility_bills ORDER BY due_date ASC',
+        );
+        const onlineOrders = await activeDb.getAllAsync<OnlineOrder>(
+          'SELECT * FROM online_orders ORDER BY order_date DESC',
+        );
+        const subscriptions = await activeDb.getAllAsync<Subscription>(
+          'SELECT * FROM subscriptions ORDER BY next_renewal_date ASC',
+        );
+        const landContractPayments = await activeDb.getAllAsync<LandContractPayment>(
+          'SELECT * FROM land_contract_payments ORDER BY date DESC, id DESC LIMIT 200',
+        );
 
         setState({
           goals,
           cycles,
+          cycleProfiles,
           landPlots,
           landTransactions,
+          landContracts,
+          landContractPayments,
           shopkeepers,
           shopTransactions,
           utilityBills,
@@ -111,17 +123,32 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
         console.error('Failed to load data', error);
       }
     },
-    [db],
+    [],
   );
+
+  const openDatabase = useCallback(async () => {
+    const options = { useNewConnection: true };
+    try {
+      return await SQLite.openDatabaseAsync(DATABASE_NAME, options);
+    } catch (error) {
+      console.error('openDatabaseAsync failed, retrying with sync fallback', error);
+      try {
+        return SQLite.openDatabaseSync(DATABASE_NAME, options);
+      } catch (syncError) {
+        console.error('openDatabaseSync also failed', syncError);
+        throw syncError;
+      }
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        const database = await SQLite.openDatabaseAsync('lifepulse.db');
+        const database = await openDatabase();
         if (!mounted) return;
         await prepareDatabase(database);
-        setDb(database);
+        dbRef.current = database;
         await loadAll(database);
       } catch (error) {
         console.error('Failed to open database', error);
@@ -129,8 +156,13 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
     })();
     return () => {
       mounted = false;
+      const currentDb = dbRef.current;
+      if (currentDb) {
+        currentDb.closeAsync().catch(() => {});
+        dbRef.current = null;
+      }
     };
-  }, [loadAll]);
+  }, [loadAll, openDatabase]);
 
   useEffect(() => {
     (async () => {
@@ -148,10 +180,49 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
     await loadAll();
   }, [loadAll]);
 
+  const addCycleProfile = useCallback(
+    async (input: { name: string; summary?: string }) => {
+      const database = dbRef.current;
+      if (!database) return null;
+      const result = await database.runAsync(
+        `INSERT INTO cycle_profiles (name, summary) VALUES (?, ?)`,
+        [input.name, input.summary ?? null],
+      );
+      await loadAll();
+      return result.lastInsertRowId ?? null;
+    },
+    [loadAll],
+  );
+
+  const updateCycleProfile = useCallback(
+    async (id: number, input: { name: string; summary?: string }) => {
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync(`UPDATE cycle_profiles SET name = ?, summary = ? WHERE id = ?`, [
+        input.name,
+        input.summary ?? null,
+        id,
+      ]);
+      await loadAll();
+    },
+    [loadAll],
+  );
+
+  const deleteCycleProfile = useCallback(
+    async (id: number) => {
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync(`DELETE FROM cycle_profiles WHERE id = ?`, [id]);
+      await loadAll();
+    },
+    [loadAll],
+  );
+
   const addGoal = useCallback(
     async (input: GoalInput) => {
-      if (!db) return;
-      await db.runAsync(
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync(
         `INSERT INTO goals (title, description, due_date, due_time, category, priority, completed)
          VALUES (?, ?, ?, ?, ?, ?, 0)`,
         [
@@ -165,49 +236,54 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
       );
       await loadAll();
     },
-    [db, loadAll],
+    [loadAll],
   );
 
   const toggleGoalCompletion = useCallback(
     async (id: number, completed: boolean) => {
-      if (!db) return;
-      await db.runAsync('UPDATE goals SET completed = ? WHERE id = ?', [completed ? 1 : 0, id]);
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync('UPDATE goals SET completed = ? WHERE id = ?', [completed ? 1 : 0, id]);
       await loadAll();
     },
-    [db, loadAll],
+    [loadAll],
   );
 
   const addCycle = useCallback(
     async (input: CycleInput) => {
-      if (!db) return;
-      await db.runAsync(
-        `INSERT INTO menstrual_cycles (start_date, end_date, notes) VALUES (?, ?, ?)`,
-        [input.startDate, input.endDate ?? null, input.notes ?? null],
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync(
+        `INSERT INTO menstrual_cycles (start_date, end_date, notes, profile_id) VALUES (?, ?, ?, ?)`,
+        [input.startDate, input.endDate ?? null, input.notes ?? null, input.profileId],
       );
       await loadAll();
     },
-    [db, loadAll],
+    [loadAll],
   );
 
   const ensureLandPlot = useCallback(
     async (name: string) => {
-      if (!db) return null;
-      const existing = await db.getFirstAsync<LandPlot>('SELECT * FROM land_plots WHERE LOWER(name) = LOWER(?)', [
-        name,
-      ]);
+      const database = dbRef.current;
+      if (!database) return null;
+      const existing = await database.getFirstAsync<LandPlot>(
+        'SELECT * FROM land_plots WHERE LOWER(name) = LOWER(?)',
+        [name],
+      );
       if (existing) return existing.id;
-      const result = await db.runAsync('INSERT INTO land_plots (name) VALUES (?)', [name]);
+      const result = await database.runAsync('INSERT INTO land_plots (name) VALUES (?)', [name]);
       return result.lastInsertRowId ?? null;
     },
-    [db],
+    [],
   );
 
   const addLandTransaction = useCallback(
     async (input: LandTransactionInput) => {
-      if (!db) return;
+      const database = dbRef.current;
+      if (!database) return;
       const landId = await ensureLandPlot(input.plotName);
       if (!landId) return;
-      await db.runAsync(
+      await database.runAsync(
         `INSERT INTO land_transactions (land_id, type, crop, season, amount, date, category, notes)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
@@ -223,66 +299,115 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
       );
       await loadAll();
     },
-    [db, ensureLandPlot, loadAll],
+    [ensureLandPlot, loadAll],
+  );
+
+  const addLandContract = useCallback(
+    async (input: LandContractInput) => {
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync(
+        `INSERT INTO land_contracts
+         (tenant_name, plot_name, contract_value, advance_paid, start_date, end_date, notes, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`,
+        [
+          input.tenantName,
+          input.plotName,
+          input.contractValue,
+          input.advancePaid ?? 0,
+          input.startDate ?? null,
+          input.endDate ?? null,
+          input.notes ?? null,
+        ],
+      );
+      await loadAll();
+    },
+    [loadAll],
+  );
+
+  const recordContractPayment = useCallback(
+    async (id: number, paidAmount: number, note?: string) => {
+      const database = dbRef.current;
+      if (!database) return;
+      await database.withTransactionAsync(async () => {
+        await database.runAsync('UPDATE land_contracts SET advance_paid = advance_paid + ? WHERE id = ?', [
+          paidAmount,
+          id,
+        ]);
+        await database.runAsync(
+          `INSERT INTO land_contract_payments (contract_id, amount, note, date)
+           VALUES (?, ?, ?, ?)`,
+          [id, paidAmount, note ?? null, new Date().toISOString()],
+        );
+      });
+      await loadAll();
+    },
+    [loadAll],
   );
 
   const ensureShopkeeper = useCallback(
     async (name: string, shopName?: string) => {
-      if (!db) return null;
-      const existing = await db.getFirstAsync<Shopkeeper>('SELECT * FROM shopkeepers WHERE LOWER(name) = LOWER(?)', [
-        name,
-      ]);
+      const database = dbRef.current;
+      if (!database) return null;
+      const existing = await database.getFirstAsync<Shopkeeper>(
+        'SELECT * FROM shopkeepers WHERE LOWER(name) = LOWER(?)',
+        [name],
+      );
       if (existing) return existing.id;
-      const result = await db.runAsync('INSERT INTO shopkeepers (name, shop_name) VALUES (?, ?)', [
+      const result = await database.runAsync('INSERT INTO shopkeepers (name, shop_name) VALUES (?, ?)', [
         name,
         shopName ?? null,
       ]);
       return result.lastInsertRowId ?? null;
     },
-    [db],
+    [],
   );
 
   const addShopTransaction = useCallback(
     async (input: ShopTransactionInput) => {
-      if (!db) return;
+      const database = dbRef.current;
+      if (!database) return;
       const shopkeeperId = await ensureShopkeeper(input.shopkeeperName, input.shopName);
       if (!shopkeeperId) return;
-      await db.runAsync(
+      await database.runAsync(
         `INSERT INTO shop_transactions (shopkeeper_id, type, amount, date, description)
          VALUES (?, ?, ?, ?, ?)`,
         [shopkeeperId, input.type, input.amount, input.date, input.description ?? null],
       );
       await loadAll();
     },
-    [db, ensureShopkeeper, loadAll],
+    [ensureShopkeeper, loadAll],
   );
 
   const addUtilityBill = useCallback(
     async (input: UtilityBillInput) => {
-      if (!db) return;
-      await db.runAsync(
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync(
         `INSERT INTO utility_bills (type, month, year, due_date, amount, status)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [input.type, input.month, input.year, input.dueDate, input.amount, input.status ?? 'pending'],
       );
       await loadAll();
     },
-    [db, loadAll],
+    [loadAll],
   );
 
   const toggleBillStatus = useCallback(
     async (id: number, status: UtilityBill['status']) => {
-      if (!db) return;
-      await db.runAsync('UPDATE utility_bills SET status = ? WHERE id = ?', [status, id]);
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync('UPDATE utility_bills SET status = ? WHERE id = ?', [status, id]);
       await loadAll();
     },
-    [db, loadAll],
+    [loadAll],
   );
 
   const addOnlineOrder = useCallback(
     async (input: OnlineOrderInput) => {
-      if (!db) return;
-      await db.runAsync(
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync(
         `INSERT INTO online_orders (store, order_date, items, amount, payment_method, status)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [
@@ -296,13 +421,14 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
       );
       await loadAll();
     },
-    [db, loadAll],
+    [loadAll],
   );
 
   const addSubscription = useCallback(
     async (input: SubscriptionInput) => {
-      if (!db) return;
-      await db.runAsync(
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync(
         `INSERT INTO subscriptions (name, amount, cycle, next_renewal_date, payment_method, status)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [
@@ -316,51 +442,138 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
       );
       await loadAll();
     },
-    [db, loadAll],
+    [loadAll],
   );
 
   const toggleSubscriptionStatus = useCallback(
     async (id: number, status: Subscription['status']) => {
-      if (!db) return;
-      await db.runAsync('UPDATE subscriptions SET status = ? WHERE id = ?', [status, id]);
+      const database = dbRef.current;
+      if (!database) return;
+      await database.runAsync('UPDATE subscriptions SET status = ? WHERE id = ?', [status, id]);
       await loadAll();
     },
-    [db, loadAll],
+    [loadAll],
   );
 
   const createBackup = useCallback(async () => {
     try {
       const path = await createBackupFile(state);
-      return path;
+      return { path, error: undefined };
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       console.error('Failed to create backup', error);
-      return null;
+      return { path: null, error: message };
+    }
+  }, [state]);
+
+  const exportBackup = useCallback(async () => {
+    try {
+      const result = await exportOrShareBackup(state);
+      return {
+        ok: result.ok,
+        shared: result.shared ?? false,
+        path: result.path ?? null,
+        error: result.error,
+        dbBackupPath: result.dbBackupPath ?? null,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Failed to export backup', error);
+      return { ok: false, shared: false, path: null, error: message };
     }
   }, [state]);
 
   const restoreBackup = useCallback(async () => {
-    if (!db) return false;
+    const database = dbRef.current;
+    if (!database) return { ok: false, error: 'Database is not ready yet.' };
     try {
-      const restored = await restoreMostRecentBackup(db);
-      if (restored) {
+      const restored = await restoreMostRecentBackup(database, state);
+      if (restored.ok) {
         await loadAll();
       }
       return restored;
     } catch (error) {
       console.error('Failed to restore backup', error);
-      return false;
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, error: 'Unexpected error while restoring backup.', details: message };
     }
-  }, [db, loadAll]);
+  }, [loadAll, state]);
+
+  const verifyBackups = useCallback(async () => {
+    try {
+      return await verifyStoredDbBackups();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Backup verification failed', error);
+      return [{ name: 'Verification failed', uri: 'unavailable', size: 0, valid: false, reason: message }];
+    }
+  }, []);
+
+  const clearData = useCallback(async () => {
+    const database = dbRef.current;
+    if (!database) return { ok: false, error: 'Database is not ready yet.' };
+
+    let backupPath: string | null = null;
+    let backupError: string | undefined;
+    let warning: string | undefined;
+
+    try {
+      backupPath = await createLocalBackupSnapshot(state);
+    } catch (error) {
+      backupError = error instanceof Error ? error.message : String(error);
+      console.warn('Pre-clear backup failed', error);
+    }
+
+    if (!backupPath) {
+      const inspections = await verifyStoredDbBackups();
+      const hasValidBackup = inspections.some((item) => item.valid);
+      if (!hasValidBackup) {
+        return {
+          ok: false,
+          error: 'Reset blocked: could not create a backup and no valid backups exist.',
+          details: backupError,
+        };
+      }
+      warning = 'Used previous backups as fallback; new backup failed.';
+    }
+
+    try {
+      await database.withTransactionAsync(async () => {
+        await database.runAsync('DELETE FROM cycle_profiles;');
+        await database.runAsync('DELETE FROM goals;');
+        await database.runAsync('DELETE FROM menstrual_cycles;');
+        await database.runAsync('DELETE FROM land_plots;');
+        await database.runAsync('DELETE FROM land_transactions;');
+        await database.runAsync('DELETE FROM land_contract_payments;');
+        await database.runAsync('DELETE FROM shopkeepers;');
+        await database.runAsync('DELETE FROM shop_transactions;');
+        await database.runAsync('DELETE FROM utility_bills;');
+        await database.runAsync('DELETE FROM online_orders;');
+        await database.runAsync('DELETE FROM subscriptions;');
+        await database.runAsync('DELETE FROM land_contracts;');
+      });
+      setState(initialState);
+      return { ok: true, backupPath, warning };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, backupPath, error: 'Failed to clear data.', details: message };
+    }
+  }, [state, verifyStoredDbBackups]);
 
   const value = useMemo<LifePulseContextValue>(
     () => ({
       ready,
       notificationsEnabled,
       ...state,
+      addCycleProfile,
+      updateCycleProfile,
+      deleteCycleProfile,
       addGoal,
       toggleGoalCompletion,
       addCycle,
       addLandTransaction,
+      addLandContract,
+      recordContractPayment,
       addShopTransaction,
       addUtilityBill,
       toggleBillStatus,
@@ -368,7 +581,10 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
       addSubscription,
       toggleSubscriptionStatus,
       createBackup,
+      exportBackup,
       restoreBackup,
+      verifyBackups,
+      clearData,
       refresh,
     }),
     [
@@ -379,6 +595,8 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
       toggleGoalCompletion,
       addCycle,
       addLandTransaction,
+      addLandContract,
+      recordContractPayment,
       addShopTransaction,
       addUtilityBill,
       toggleBillStatus,
@@ -386,8 +604,14 @@ export function LifePulseProvider({ children }: { children: ReactNode }) {
       addSubscription,
       toggleSubscriptionStatus,
       createBackup,
+      exportBackup,
       restoreBackup,
+      verifyBackups,
+      clearData,
       refresh,
+      addCycleProfile,
+      updateCycleProfile,
+      deleteCycleProfile,
     ],
   );
 

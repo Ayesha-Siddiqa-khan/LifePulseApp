@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { FormField } from '@/components/FormField';
+import { DateField } from '@/components/DateField';
 import { Screen } from '@/components/Screen';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Chip } from '@/components/Chip';
@@ -56,13 +57,7 @@ export default function GoalsScreen() {
         <FormField label="Title" value={title} onChangeText={setTitle} placeholder="Book annual health check" />
         <FormField label="Description" value={description} onChangeText={setDescription} placeholder="Optional" />
         <FormField label="Category" value={category} onChangeText={setCategory} placeholder="Wellness" />
-        <FormField
-          label="Due date (YYYY-MM-DD)"
-          value={dueDate}
-          onChangeText={setDueDate}
-          placeholder={todayISO()}
-          autoCapitalize="none"
-        />
+        <DateField label="Due date" value={dueDate} onChange={setDueDate} />
         <View style={styles.priorityRow}>
           {priorityOptions.map((option) => (
             <Pressable

@@ -1,6 +1,11 @@
 import { SQLiteDatabase } from 'expo-sqlite';
 
 const statements = [
+  `CREATE TABLE IF NOT EXISTS cycle_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    summary TEXT
+  );`,
   `CREATE TABLE IF NOT EXISTS goals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -15,7 +20,9 @@ const statements = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     start_date TEXT NOT NULL,
     end_date TEXT,
-    notes TEXT
+    notes TEXT,
+    profile_id INTEGER DEFAULT 1,
+    FOREIGN KEY(profile_id) REFERENCES cycle_profiles(id) ON DELETE SET NULL
   );`,
   `CREATE TABLE IF NOT EXISTS land_plots (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,11 +85,70 @@ const statements = [
     payment_method TEXT,
     status TEXT DEFAULT 'active'
   );`,
+  `CREATE TABLE IF NOT EXISTS land_contracts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_name TEXT NOT NULL,
+    plot_name TEXT NOT NULL,
+    contract_value REAL NOT NULL,
+    advance_paid REAL DEFAULT 0,
+    start_date TEXT,
+    end_date TEXT,
+    notes TEXT,
+    status TEXT DEFAULT 'active'
+  );`,
+  `CREATE TABLE IF NOT EXISTS land_contract_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    note TEXT,
+    date TEXT,
+    created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+    FOREIGN KEY(contract_id) REFERENCES land_contracts(id) ON DELETE CASCADE
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_land_contracts_status ON land_contracts(status);`,
+  `CREATE INDEX IF NOT EXISTS idx_land_contracts_dates ON land_contracts(start_date, end_date);`,
+  `CREATE INDEX IF NOT EXISTS idx_land_contract_payments_contract ON land_contract_payments(contract_id, date);`,
+  `CREATE INDEX IF NOT EXISTS idx_utility_bills_due ON utility_bills(due_date);`,
+  `CREATE INDEX IF NOT EXISTS idx_subscriptions_renewal ON subscriptions(next_renewal_date);`,
+];
+
+const migrations = [
+  {
+    sql: 'ALTER TABLE menstrual_cycles ADD COLUMN profile_id INTEGER DEFAULT 1',
+    ignoreErrorIncludes: 'duplicate column name',
+  },
+];
+
+const defaultProfiles = [
+  { name: 'Ayesha', summary: 'Cycle buddy from Karachi' },
+  { name: 'Sana', summary: 'Keeps a calm 30-day rhythm' },
+  { name: 'Maira', summary: 'Needs gentle reminders' },
 ];
 
 export const prepareDatabase = async (db: SQLiteDatabase) => {
-  await db.execAsync('PRAGMA foreign_keys = ON;');
+  await db.runAsync('PRAGMA foreign_keys = ON;');
   for (const statement of statements) {
-    await db.execAsync(statement);
+    await db.runAsync(statement);
+  }
+  for (const migration of migrations) {
+    try {
+      await db.runAsync(migration.sql);
+    } catch (error) {
+      if (!migration.ignoreErrorIncludes || !String(error).includes(migration.ignoreErrorIncludes)) {
+        throw error;
+      }
+    }
+  }
+  await seedCycleProfiles(db);
+};
+
+const seedCycleProfiles = async (db: SQLiteDatabase) => {
+  for (const profile of defaultProfiles) {
+    await db.runAsync(
+      `INSERT INTO cycle_profiles (name, summary)
+       SELECT ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM cycle_profiles WHERE name = ?)`,
+      [profile.name, profile.summary ?? null, profile.name],
+    );
   }
 };

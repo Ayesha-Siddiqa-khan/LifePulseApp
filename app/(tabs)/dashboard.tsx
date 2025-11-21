@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { addDays, differenceInCalendarDays, format, isAfter, isBefore, parseISO } from 'date-fns';
+import { useRouter } from 'expo-router';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -16,6 +17,7 @@ import { formatDate } from '@/utils/date';
 import { formatCurrency } from '@/utils/number';
 
 export default function DashboardScreen() {
+  const router = useRouter();
   const {
     ready,
     notificationsEnabled,
@@ -23,13 +25,18 @@ export default function DashboardScreen() {
     utilityBills,
     subscriptions,
     cycles,
+    cycleProfiles,
     landTransactions,
+    landContracts,
     shopTransactions,
     shopkeepers,
     landPlots,
     onlineOrders,
     createBackup,
+    exportBackup,
     restoreBackup,
+    verifyBackups,
+    clearData,
   } = useLifePulse();
 
   const today = new Date();
@@ -58,21 +65,45 @@ export default function DashboardScreen() {
     return data.slice(0, 3);
   }, [subscriptions]);
 
-  const predictedCycle = useMemo(() => {
-    if (cycles.length < 2) return undefined;
-    const ordered = [...cycles].sort((a, b) => b.start_date.localeCompare(a.start_date));
-    let total = 0;
-    let count = 0;
+  const cycleOverview = useMemo(() => {
+    if (!cycles.length) {
+      return { status: 'empty' as const };
+    }
+    const cyclesByProfile: Record<number, typeof cycles> = {};
+    cycles.forEach((cycle) => {
+      const key = cycle.profile_id ?? 1;
+      cyclesByProfile[key] = cyclesByProfile[key] ? [...cyclesByProfile[key], cycle] : [cycle];
+    });
+    const [primaryProfileId, primaryCycles] =
+      Object.entries(cyclesByProfile).sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+    if (!primaryProfileId || !primaryCycles) {
+      return { status: 'empty' as const };
+    }
+    const profileName = cycleProfiles.find((p) => p.id === Number(primaryProfileId))?.name ?? 'Cycle';
+    const ordered = [...primaryCycles].sort((a, b) => b.start_date.localeCompare(a.start_date));
+    if (ordered.length < 2) {
+      return {
+        status: 'needs-more' as const,
+        lastDate: ordered[0]?.start_date,
+        profileName,
+      };
+    }
+    const diffs: number[] = [];
     for (let i = 0; i < ordered.length - 1; i += 1) {
       const current = parseISO(ordered[i].start_date);
       const next = parseISO(ordered[i + 1].start_date);
-      total += differenceInCalendarDays(current, next);
-      count += 1;
+      diffs.push(differenceInCalendarDays(current, next));
     }
-    if (!count) return undefined;
-    const average = Math.max(24, Math.round(total / count));
-    return format(addDays(parseISO(ordered[0].start_date), average), 'MMM d');
-  }, [cycles]);
+    const averageLength = Math.max(24, Math.round(diffs.reduce((sum, diff) => sum + diff, 0) / diffs.length));
+    const prediction = format(addDays(parseISO(ordered[0].start_date), averageLength), 'dd-MM');
+    return {
+      status: 'ready' as const,
+      profileName,
+      prediction,
+      averageLength,
+      sampleSize: ordered.length,
+    };
+  }, [cycles, cycleProfiles]);
 
   const landSummary = useMemo(() => {
     const income = landTransactions.filter((tx) => tx.type === 'income').reduce((sum, tx) => sum + tx.amount, 0);
@@ -100,37 +131,141 @@ export default function DashboardScreen() {
     () => ({
       goals,
       cycles,
+      cycleProfiles,
       landPlots,
       landTransactions,
+      landContracts,
       shopkeepers,
       shopTransactions,
       utilityBills,
       onlineOrders,
       subscriptions,
     }),
-    [goals, cycles, landPlots, landTransactions, shopkeepers, shopTransactions, utilityBills, onlineOrders, subscriptions],
+    [
+      goals,
+      cycles,
+      cycleProfiles,
+      landPlots,
+      landTransactions,
+      landContracts,
+      shopkeepers,
+      shopTransactions,
+      utilityBills,
+      onlineOrders,
+      subscriptions,
+    ],
   );
 
   const recommendations = useMemo(() => buildRecommendations(insightState), [insightState]);
 
   const handleBackup = async () => {
-    const path = await createBackup();
+    const result = await exportBackup();
+    const details = [
+      result.shared ? 'Shared backup file.' : 'Backup file saved locally.',
+      result.path ? `JSON snapshot: ${result.path}` : null,
+      result.dbBackupPath ? `DB copy: ${result.dbBackupPath}` : null,
+      result.error ? `Note: ${result.error}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
     Alert.alert(
-      path ? 'Backup created' : 'Backup failed',
-      path ? 'A JSON backup was saved and can be shared now.' : 'Unable to create a backup. Try again later.',
+      result.ok ? 'Backup created' : 'Backup failed',
+      result.ok ? details : `Unable to create a backup.\n${result.error ? result.error : 'Try again later.'}`,
+    );
+  };
+
+  const handleExportBackup = async () => {
+    const result = await exportBackup();
+    const details = [
+      result.shared ? 'Shared backup file.' : 'Backup file saved locally.',
+      result.path ? `JSON snapshot: ${result.path}` : null,
+      result.dbBackupPath ? `DB copy: ${result.dbBackupPath}` : null,
+      result.error ? `Note: ${result.error}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    Alert.alert(
+      result.ok ? 'Backup exported' : 'Export failed',
+      result.ok ? details : `Unable to export backup.\n${result.error ?? 'Try again later.'}`,
     );
   };
 
   const handleRestore = async () => {
     const restored = await restoreBackup();
-    Alert.alert(restored ? 'Backup restored' : 'No backup found', restored ? 'Latest backup applied.' : 'Create a backup first.');
+    const message = restored.ok
+      ? 'Latest backup applied.'
+      : `${restored.error ?? 'No backup found.'}${restored.details ? `\nDetails: ${restored.details}` : ''}`;
+    Alert.alert(restored.ok ? 'Backup restored' : 'Restore blocked', message);
+  };
+
+  const formatBytes = (bytes: number) => {
+    if (!bytes) return '0 B';
+    const kb = bytes / 1024;
+    if (kb < 1024) return `${kb.toFixed(1)} KB`;
+    const mb = kb / 1024;
+    return `${mb.toFixed(2)} MB`;
+  };
+
+  const handleVerifyBackups = async () => {
+    const results = await verifyBackups();
+    if (!results.length) {
+      Alert.alert('No backups found', 'No .db backups were detected in app storage.');
+      return;
+    }
+    const unique = results.filter(
+      (item, index, arr) => arr.findIndex((entry) => entry.uri === item.uri) === index,
+    );
+    const latestModified = unique[0]?.modified ?? null;
+    const formatModified = (value?: number | null) => {
+      if (!value) return 'unknown time';
+      const dt = new Date(value);
+      // Handle seconds timestamps by normalizing to ms when needed
+      const normalized = value < 10_000_000_000 ? new Date(value * 1000) : dt;
+      return normalized.toLocaleString();
+    };
+
+    const summary = unique
+      .map((item, index) => {
+        const status = item.valid ? '[OK]' : '[Needs attention]';
+        const reason = item.valid ? 'SQLite header detected' : item.reason ?? 'Unreadable';
+        const isLatest = index === 0;
+        const timestamp = formatModified(item.modified);
+        return `${status} ${item.name}${isLatest ? ' (latest)' : ''} (${formatBytes(item.size)}) @ ${timestamp}: ${reason}`;
+      })
+      .join('\n');
+    Alert.alert('Backup verification', summary);
+  };
+
+  const confirmAndClearData = () => {
+    Alert.alert(
+      'Clear all data?',
+      'This deletes all LifePulse data on this device. A backup will be created first. Continue?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear data',
+          style: 'destructive',
+          onPress: async () => {
+            const result = await clearData();
+            const body = result.ok
+              ? `All data has been deleted.${result.backupPath ? `\nBackup saved at: ${result.backupPath}` : ''}${
+                  result.warning ? `\nNote: ${result.warning}` : ''
+                }`
+              : `Nothing was deleted.\n${result.error ?? 'Unable to clear data.'}${
+                  result.details ? `\nDetails: ${result.details}` : ''
+                }`;
+            Alert.alert(result.ok ? 'Data cleared' : 'Clear blocked', body);
+          },
+        },
+      ],
+    );
   };
 
   if (!ready) {
     return (
       <Screen contentContainerStyle={styles.centered}>
         <ActivityIndicator color={palette.primary} size="large" />
-        <Text style={styles.loadingText}>Setting things up…</Text>
+        <Text style={styles.loadingText}>Setting things up...</Text>
       </Screen>
     );
   }
@@ -171,19 +306,6 @@ export default function DashboardScreen() {
               </View>
             ))}
           </>
-        )}
-      </Card>
-
-      <SectionHeading title="Cycle & wellness" />
-      <Card>
-        {predictedCycle ? (
-          <>
-            <Text style={styles.title}>Next cycle predicted</Text>
-            <Text style={styles.highlight}>{predictedCycle}</Text>
-            <Text style={styles.muted}>Based on the average of your last {Math.max(2, cycles.length)} logs.</Text>
-          </>
-        ) : (
-          <EmptyState title="Log at least two cycles" description="LifePulse will start predicting after more data." />
         )}
       </Card>
 
@@ -264,9 +386,12 @@ export default function DashboardScreen() {
         <View style={styles.buttonRow}>
           <Button label="Backup data" onPress={handleBackup} />
           <Button label="Restore backup" variant="secondary" onPress={handleRestore} />
+          <Button label="Export & share" variant="secondary" onPress={handleExportBackup} />
+          <Button label="Verify backups" variant="secondary" onPress={handleVerifyBackups} />
+          <Button label="Clear data" variant="ghost" onPress={confirmAndClearData} />
         </View>
         <Text style={styles.metaInfo}>
-          Notifications: {notificationsEnabled ? 'enabled' : 'disabled — allow notifications in system settings.'}
+          Notifications: {notificationsEnabled ? 'enabled' : 'disabled - allow notifications in system settings.'}
         </Text>
       </Card>
     </Screen>
@@ -363,6 +488,9 @@ const styles = StyleSheet.create({
     color: palette.primary,
     marginVertical: spacing.sm,
   },
+  inlineCta: {
+    marginTop: spacing.md,
+  },
   divider: {
     height: 1,
     backgroundColor: palette.border,
@@ -389,6 +517,7 @@ const styles = StyleSheet.create({
   buttonRow: {
     flexDirection: 'row',
     gap: spacing.sm,
+    flexWrap: 'wrap',
   },
   metaInfo: {
     marginTop: spacing.sm,

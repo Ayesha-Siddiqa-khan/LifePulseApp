@@ -6,6 +6,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { FormField } from '@/components/FormField';
+import { DateField } from '@/components/DateField';
 import { Screen } from '@/components/Screen';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Chip } from '@/components/Chip';
@@ -47,7 +48,7 @@ export default function BillsScreen() {
       <Card>
         <FormField label="Type" value={type} onChangeText={setType} placeholder="Electricity" />
         <FormField label="Amount" value={amount} onChangeText={setAmount} keyboardType="numeric" />
-        <FormField label="Due date" value={dueDate} onChangeText={setDueDate} autoCapitalize="none" />
+        <DateField label="Due date" value={dueDate} onChange={setDueDate} />
         <View style={styles.inline}>
           <FormField
             label="Month"

@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { FormField } from '@/components/FormField';
+import { DateField } from '@/components/DateField';
 import { Screen } from '@/components/Screen';
 import { SectionHeading } from '@/components/SectionHeading';
 import { Chip } from '@/components/Chip';
@@ -51,7 +52,7 @@ export default function SubscriptionsScreen() {
         <FormField label="Name" value={name} onChangeText={setName} placeholder="Spotify" />
         <FormField label="Amount" value={amount} onChangeText={setAmount} keyboardType="numeric" />
         <FormField label="Billing cycle" value={cycle} onChangeText={setCycle} placeholder="Monthly" />
-        <FormField label="Next renewal" value={nextRenewalDate} onChangeText={setNextRenewalDate} autoCapitalize="none" />
+        <DateField label="Next renewal" value={nextRenewalDate} onChange={setNextRenewalDate} />
         <FormField
           label="Payment method"
           value={paymentMethod}

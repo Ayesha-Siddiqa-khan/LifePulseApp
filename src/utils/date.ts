@@ -10,7 +10,7 @@ export const toISODate = (value?: string) => {
 export const formatDate = (value?: string | null, fallback = 'Not set') => {
   if (!value) return fallback;
   try {
-    return format(parseISO(value), 'MMM d, yyyy');
+    return format(parseISO(value), 'dd-MM-yyyy');
   } catch {
     return fallback;
   }
@@ -19,7 +19,7 @@ export const formatDate = (value?: string | null, fallback = 'Not set') => {
 export const formatShort = (value?: string | null, fallback = '-') => {
   if (!value) return fallback;
   try {
-    return format(parseISO(value), 'MMM d');
+    return format(parseISO(value), 'dd-MM');
   } catch {
     return fallback;
   }

@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { ScrollView, ScrollViewProps, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, ScrollViewProps, StyleSheet, View } from 'react-native';
 import { palette } from '@/theme/colors';
 import { spacing } from '@/theme/layout';
 
@@ -9,15 +9,23 @@ interface ScreenProps extends ScrollViewProps {
 
 export function Screen({ children, contentContainerStyle, ...rest }: ScreenProps) {
   return (
-    <View style={styles.wrapper}>
+    <KeyboardAvoidingView
+      style={styles.wrapper}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 16}
+    >
       <ScrollView
         {...rest}
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.content, contentContainerStyle]}
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        contentInset={{ bottom: spacing.xl }}
+        contentContainerStyle={[styles.content, contentContainerStyle, { paddingBottom: spacing.xl * 2 }]}
       >
         {children}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

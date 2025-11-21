@@ -92,7 +92,6 @@ export default function ContractsScreen() {
       <SectionHeading title="Contract summary" />
       <Card>
         <View style={styles.statRow}>
-          <Stat label="Active leases" value={summary.activeCount.toString()} />
           <Stat label="Total value" value={formatCurrency(summary.totalValue)} />
           <Stat label="Outstanding" value={formatCurrency(summary.outstanding)} tone="danger" />
         </View>
@@ -274,10 +273,14 @@ const styles = StyleSheet.create({
     backgroundColor: palette.mutedSurface,
     borderRadius: 16,
     padding: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
   },
   statLabel: {
     fontSize: typography.small,
     color: palette.muted,
+    textAlign: 'center',
   },
   statValue: {
     fontSize: typography.small,
